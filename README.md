@@ -19,7 +19,7 @@ Add your API key in a .env file : ```COHERE_API_KEY=MXHyio4zMl2SraO1ORXqOY7BTCvt
 
 Run the project: ```python main.py```
 
-2. Technologies Used
+## Technologies Used
 
 Python
 LangChain
@@ -28,7 +28,7 @@ Pydantic
 python-dotenv
 keyword knowledge base retrieval
 
-3. System Architecture
+## System Architecture
 
 User Query
    ->
@@ -56,4 +56,5 @@ The system retrieves relevant information from a knowledge base.
 
 
 The response is generated based on persona, sentiment, urgency, and knowledge base data.
+
 
