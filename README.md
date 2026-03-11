@@ -31,17 +31,17 @@ keyword knowledge base retrieval
 3. System Architecture
 
 User Query
-   ↓
+   ->
 Persona Detection
-   ↓
+   ->
 Issue Detail Extraction
-   ↓
+   ->
 Knowledge Base Retrieval
-   ↓
+   ->
 Response Generation
-   ↓
+   ->
 Human Escalation Decision
-  ↓
+  ->
 Final AI Response
 
 Brief explanation:
@@ -56,3 +56,4 @@ The system retrieves relevant information from a knowledge base.
 
 
 The response is generated based on persona, sentiment, urgency, and knowledge base data.
+
