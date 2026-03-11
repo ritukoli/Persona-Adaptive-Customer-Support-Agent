@@ -1,0 +1,6 @@
+langchain
+langchain-core
+langchain-cohere
+cohere
+python-dotenv
+pydantic
