@@ -2,15 +2,26 @@ from langchain_cohere.chat_models import ChatCohere
 from dotenv import load_dotenv
 from langchain_core.output_parsers import StrOutputParser
 from pydantic import Field, BaseModel
-from typing import Literal
+from typing import Literal, List, Optional
 from langchain_core.messages import HumanMessage, AIMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv()
 
+app = FastAPI()
+
+# Allow browser-based clients to call this. Tighten allow_origins in production.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 class Persona(BaseModel):
-
     persona: Literal["Technical Expert", "Frustrated User", "Business Executive", "Other"] = Field(
         description="""
 Identify the customer persona based on tone and language style.
@@ -27,32 +38,45 @@ Other: Does not clearly match the above.
 
 
 class Details(BaseModel):
-
     product_area: str = Field(description="The product area mentioned by the user.")
-
     urgency_level: Literal["low", "medium", "high"] = Field(
         description="The urgency level of the issue."
     )
-
     account_id: str = Field(
         description="The account ID if mentioned, otherwise return 'Not Provided'."
     )
-
     issue_summary: str = Field(
         description="A short summary of the user's issue."
     )
-
     sentiment: Literal["calm", "frustrated", "angry"] = Field(
         description="The emotional tone of the user."
     )
-
     customer_type: str = Field(
         description="Type of customer if identifiable, else 'Unknown'."
     )
-
     needs_human: bool = Field(
         description="True if escalation to human agent is required, else False."
     )
+
+
+# --- Request/response schemas for the HTTP API ---
+
+class ChatTurn(BaseModel):
+    role: Literal["human", "ai"]
+    content: str
+
+
+class ChatRequest(BaseModel):
+    query: str
+    history: Optional[List[ChatTurn]] = None  # client sends back prior turns each call
+
+
+class ChatResponse(BaseModel):
+    response: str
+    history: List[ChatTurn]
+    persona: str
+    sentiment: str
+    needs_human: bool
 
 
 model = ChatCohere(model="command-a-03-2025")
@@ -72,14 +96,10 @@ knowledge_base = {
 }
 
 
-def retrieve_kb(query):
-
+def retrieve_kb(query: str) -> str:
     for key in knowledge_base:
-
         if key in query.lower():
-
             return knowledge_base[key]
-
     return "We are reviewing your request and will assist you shortly."
 
 
@@ -124,18 +144,31 @@ Other: professional and helpful.
     ("human", "{query}")
 ])
 
+chain = prompt | model | parser
 
-chat_history = []
 
-while True:
+def _to_lc_messages(history: Optional[List[ChatTurn]]):
+    messages = []
+    if not history:
+        return messages
+    for turn in history:
+        if turn.role == "human":
+            messages.append(HumanMessage(content=turn.content))
+        else:
+            messages.append(AIMessage(content=turn.content))
+    return messages
 
-    human_query = input("You: ")
 
-    if human_query.lower() == "quit":
-        break
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/api/chat", response_model=ChatResponse)
+def chat(req: ChatRequest):
+    human_query = req.query
 
     result1 = structured_model1.invoke(human_query)
-
     result2 = structured_model2.invoke(human_query)
 
     kb_answer = retrieve_kb(human_query)
@@ -148,7 +181,6 @@ while True:
     )
 
     final_query = ""
-
     final_query += f"Persona -> {result1.persona}\n"
     final_query += f"Product Area -> {result2.product_area}\n"
     final_query += f"Urgency Level -> {result2.urgency_level}\n"
@@ -156,18 +188,32 @@ while True:
     final_query += f"Sentiment -> {result2.sentiment}\n"
     final_query += f"Needs Human -> {escalation_flag}\n"
     final_query += f"Retrieved Knowledge -> {kb_answer}\n\n"
-
     final_query += human_query
 
+    chat_history = _to_lc_messages(req.history)
     chat_history.append(HumanMessage(content=final_query))
-
-    chain = prompt | model | parser
 
     result = chain.invoke({
         "chat_history": chat_history,
         "query": final_query
     })
 
-    chat_history.append(AIMessage(content=result))
+    # Build the history to hand back to the client (store the raw query,
+    # not the metadata-stuffed final_query, so it stays clean on the next turn)
+    updated_history = list(req.history or [])
+    updated_history.append(ChatTurn(role="human", content=human_query))
+    updated_history.append(ChatTurn(role="ai", content=result))
 
-    print(f"AI: {result}")
+    return ChatResponse(
+        response=result,
+        history=updated_history,
+        persona=result1.persona,
+        sentiment=result2.sentiment,
+        needs_human=escalation_flag,
+    )
+
+
+# Local dev only — Vercel calls `app` directly and never runs this block.
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
